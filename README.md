@@ -1,91 +1,81 @@
-# Community Savings Fund API
+# UAFE alerts for Apache Fineract
 
 🇬🇧 **English** · 🇪🇨 [Español](README.es.md)
 
 > **1-minute case study**
 
-**Business problem.** Many Ecuadorian community savings funds (*cajas de ahorro*) still keep members, savings and loans in notebooks or spreadsheets. That means hand-made amortization tables, arrears found late, and no trace of the cash movements the UAFE anti-money-laundering report asks for.
+**Business problem.** Ecuadorian savings cooperatives and *cajas de ahorro* must report to the **UAFE** (Ecuador's anti-money-laundering unit): every transaction of USD 10,000 or more, smaller ones by the same member that add up to it within 30 days (the RESU report), and unusual patterns such as cash split into pieces. [Apache Fineract](https://fineract.apache.org/) with the **Mifos X** interface runs the banking side well (members, savings, loans, accounting), but it doesn't know these Ecuadorian rules. Without them, someone has to read every movement by hand.
 
-**Solution.** A small, secure REST API that does the fund's daily work: members and contributions, deposits and withdrawals, loans with their schedule, arrears, UAFE alerts and an audit log.
+**Solution.** A small **add-on** that sits next to an untouched Fineract. Every night it reads the savings movements through Fineract's REST API with a **read-only** user, applies the UAFE rules and writes an **Excel workbook** of alerts for the cooperative's compliance officer (*oficial de cumplimiento*) to review.
 
 ```mermaid
 flowchart LR
-  U[Treasurer or member] -->|JWT, roles| A[FastAPI REST<br/>/docs OpenAPI]
-  A --> R[Rules: French/German schedule,<br/>savings-backed limit, arrears, UAFE alerts]
-  R --> D[(Database<br/>amounts in integer cents)]
-  A --> L[Audit log]
-  A --> M[/metrics/] --> P[Prometheus] --> G[Grafana dashboard]
-  C[GitHub Actions: ruff, pytest,<br/>bandit, pip-audit, Docker] -.-> A
+  C[Cashier] --> M[Mifos X] --> F[(Apache Fineract)]
+  F -->|REST API, read-only| A[UAFE add-on<br/>python -m uafe]
+  A --> X[Excel: Alertas · RESU · Para revisar]
+  X --> O[Compliance officer reviews and decides]
+  O --> U[UAFE]
 ```
 
-**Measured impact**
-- **17 automated tests** (8 for amortization, 9 for the API flow) on every push, plus ruff, bandit and pip-audit; CI runs in under a minute ([workflow](https://github.com/COMPUMAX-EC/caja-ahorro-api/actions/workflows/ci.yml)).
-- **Every loan schedule computed in integer cents**, French and German methods, so totals never drift by rounding.
-- **UAFE alerts built in:** single movements from USD 10,000, several that add up to it within 30 days, and possible cash structuring within 7 days.
-- **Every money movement is audited** with who made it.
-- Not measured yet: no fund uses it in production; Cloud Run deployment is ready but not switched on.
+**The machine finds, the person decides.** The add-on never writes to Fineract, never blocks a transaction and never sends anything to the UAFE. Filing stays with the cooperative.
 
----
+## Rules
 
+| Rule | Fires when | Goes to |
+|---|---|---|
+| `resu_individual` | A single deposit or withdrawal of USD 10,000 or more | RESU |
+| `resu_acumulado` | One member's movements add up to USD 10,000 or more within 30 days, cash or not (one alert per streak) | RESU |
+| `fraccionamiento` | 3 or more cash movements, each under the threshold, that together cross it within 7 days | Review (possible unusual-transaction report) |
+| `retiro_alto` | A withdrawal above the cooperative's own limit (`UMBRAL_RETIRO_ALTO_CENTS`, default USD 2,000) | Review |
 
-A demo REST API for an Ecuadorian **community savings and credit fund** (*caja de ahorro*, part of the popular and
-solidarity financial sector registered with the SEPS). It covers what many of these funds still keep in notebooks or
-spreadsheets:
+Amounts are handled in integer cents. Movements from the 30 days before the period are read too, because they count for the window sums. The thresholds follow the UAFE rules as published, so check the current resolutions on [uafe.gob.ec](https://www.uafe.gob.ec) before relying on them. The workbook is a **working list**, not the UAFE's official upload format.
 
-- **Members and contributions**: member registry, contribution certificates and account statements.
-- **Savings**: counter deposits and withdrawals, with balance control.
-- **Loans**: simulation and **amortization schedule** with the **French** (fixed installment) or **German** (fixed
-  principal) method, approval subject to a **savings-backed limit** (up to 3 times what the member has saved and
-  contributed) and disbursement to the member's savings.
-- **Arrears**: days overdue and a surcharge per overdue installment, installment collection and the portfolio
-  **delinquency ratio**.
-- **Alerts**: transactions for the **UAFE** RESU threshold report (from USD 10,000, or several by the same member that
-  add up to that amount within 30 days, cash or not), possible cash structuring within 7 days, and large withdrawals.
-- **Audit**: every transaction that moves money is logged with who made it.
+## Try it without Fineract
 
-> This is a demo with test data, built as a portfolio project. It is not in production at any institution.
+```bash
+python -m venv .venv && .venv/Scripts/activate   # on Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt pytest
+pytest -q
+python -m uafe --desde 2026-11-01 --hasta 2026-11-30 --movimientos ejemplos/movimientos-demo.json --salida alertas.xlsx
+```
+
+`ejemplos/movimientos-demo.json` holds fictitious movements that fire each rule once.
+
+## Run it against Fineract
+
+Create a Fineract user with read-only permissions, then:
+
+```bash
+export FINERACT_URL=https://your-fineract/fineract-provider/api/v1
+export FINERACT_TENANT=default
+export FINERACT_USUARIO=uafe-reader
+export FINERACT_CLAVE=...            # from your secret store, never in the repo
+python -m uafe --desde 2026-11-01 --hasta 2026-11-30 --salida alertas.xlsx
+```
+
+It reads `/paymenttypes` (the `isCashPayment` flag decides what counts as cash), `/savingsaccounts` and each account's transactions. Reversed transactions and interest postings are skipped. `FINERACT_VERIFICAR_SSL=0` is only for the [fineract-lab](https://github.com/COMPUMAX-EC/fineract-lab) self-signed certificate.
 
 ## What it shows
 
 | Skill | Where |
 |---|---|
-| Financial domain (savings and credit) | `app/amortizacion.py`, savings-backed limit, arrears and UAFE rules in `app/main.py` and `app/alertas.py` |
-| REST APIs | FastAPI with OpenAPI docs at `/docs` |
-| Security | 15-minute JWTs, roles (treasurer/member), PBKDF2 password hashing (600,000 iterations), login rate limiting, security headers, amounts in integer cents, parameterized queries, bandit and pip-audit in CI |
-| CI/CD | GitHub Actions: ruff, pytest, bandit, pip-audit, Docker image build and test, automatic deployment |
-| Public cloud | Google Cloud Run (scales to zero), Secret Manager and Workload Identity Federation (no keys in the repo) |
-| Observability | Prometheus metrics at `/metrics` and a ready-made Grafana dashboard (requests, errors, p95 latency, transactions, alerts, delinquency) |
+| Ecuadorian AML domain (UAFE RESU, structuring) | `uafe/reglas.py` |
+| Integration with an open-source core banking system | `uafe/fineract.py` (Fineract REST API, paging, payment types) |
+| Testable design | Rules as pure functions; 12 tests with fictitious data |
+| Security | Read-only user, credentials from the environment, TLS verified by default, URL scheme check, bandit and pip-audit in CI |
+| CI | GitHub Actions: ruff, pytest, bandit, pip-audit and an end-to-end run on the example |
 
-## Try it
+## Roadmap
 
-```bash
-python -m venv .venv && .venv/Scripts/activate   # on Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt pytest httpx
-pytest -q
-```
+1. **Now:** Excel workbook from Fineract (this repo).
+2. A daily e-mail with the workbook, and loan repayments added to the movements.
+3. A small 3-page web app (alerts, review one alert, monthly report) served next to an untouched Mifos X, with the officer's decisions stored in a Fineract *datatable*.
+4. A CI test against a live Fineract from [fineract-lab](https://github.com/COMPUMAX-EC/fineract-lab).
 
-With Docker (API, Prometheus and Grafana):
+## History
 
-```bash
-docker compose up --build
-```
+Until v0.1 this repo was a complete savings-fund API (members, savings, French/German loans, arrears). Fineract does all of that more completely, so v0.2 keeps only the part Fineract lacks: the UAFE rules. The earlier code is still in the git history.
 
-- API and docs: <http://localhost:8080/docs> (user `tesorero`, password `clave-local-tesorero`)
-- Grafana: <http://localhost:3000>, dashboard *Caja de ahorro — operación*
+## License
 
-Example flow in `/docs`: `POST /auth/token` → `POST /socios` → `POST /movimientos` (deposit and contribution) →
-`POST /prestamos/simular` → `POST /prestamos` → `POST /prestamos/{id}/aprobar` → `GET /prestamos/{id}` →
-`GET /reportes/cartera`.
-
-The API routes and field names are in Spanish, as used by Ecuadorian funds.
-
-## Deploy
-
-See [docs/deployment.md](docs/deployment.md): Cloud Run on the free tier with a budget alert.
-
-## Configurable rules
-
-Each fund's general assembly sets them; here they are environment variables (`app/config.py`): monthly contribution,
-how many times savings can be lent, arrears rate and the large-withdrawal threshold.
-
-License: MIT.
+MIT. Fictitious data only: never put real member data in this repo.

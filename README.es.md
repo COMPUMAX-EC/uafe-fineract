@@ -1,86 +1,71 @@
-# Caja de Ahorro Comunitaria API
+# Alertas UAFE para Apache Fineract
 
 🇬🇧 [English](README.md) · 🇪🇨 **Español**
 
 > **Caso de estudio en 1 minuto**
 
-**Problema de negocio.** Muchas cajas de ahorro comunitarias de Ecuador todavía llevan socios, ahorros y préstamos en cuadernos o en Excel. Eso significa tablas de amortización hechas a mano, mora detectada tarde y ningún rastro de los movimientos de efectivo que pide el reporte de la UAFE.
+**Problema.** Las cooperativas de ahorro y crédito y las cajas de ahorro de Ecuador deben reportar a la **UAFE**: cada operación desde USD 10.000, las de un mismo socio que juntas llegan a ese valor en 30 días (el RESU), y patrones inusuales como el efectivo fraccionado. [Apache Fineract](https://fineract.apache.org/) con la interfaz **Mifos X** resuelve bien la parte bancaria (socios, ahorro, crédito, contabilidad), pero no conoce estas reglas ecuatorianas. Sin ellas, alguien tiene que revisar cada movimiento a mano.
 
-**Solución.** Una API REST pequeña y segura que hace el trabajo diario de la caja: socios y aportes, depósitos y retiros, préstamos con su tabla, mora, alertas UAFE y bitácora de auditoría.
+**Solución.** Un **complemento** pequeño que funciona junto a un Fineract sin modificar. Cada noche lee los movimientos de ahorro por la API REST de Fineract con un usuario de **solo lectura**, aplica las reglas UAFE y genera un **libro de Excel** con las alertas para que el oficial de cumplimiento las revise.
 
 ```mermaid
 flowchart LR
-  U[Tesorero o socio] -->|JWT, roles| A[FastAPI REST<br/>/docs OpenAPI]
-  A --> R[Reglas: tabla francés/alemán,<br/>cupo por ahorro, mora, alertas UAFE]
-  R --> D[(Base de datos<br/>montos en centavos)]
-  A --> L[Bitácora de auditoría]
-  A --> M[/metrics/] --> P[Prometheus] --> G[Tablero Grafana]
-  C[GitHub Actions: ruff, pytest,<br/>bandit, pip-audit, Docker] -.-> A
+  C[Cajero] --> M[Mifos X] --> F[(Apache Fineract)]
+  F -->|API REST, solo lectura| A[Complemento UAFE<br/>python -m uafe]
+  A --> X[Excel: Alertas · RESU · Para revisar]
+  X --> O[El oficial de cumplimiento revisa y decide]
+  O --> U[UAFE]
 ```
 
-**Impacto medido**
-- **17 pruebas automáticas** (8 de amortización, 9 del flujo de la API) en cada push, más ruff, bandit y pip-audit; el CI tarda menos de un minuto ([workflow](https://github.com/COMPUMAX-EC/caja-ahorro-api/actions/workflows/ci.yml)).
-- **Cada tabla de amortización en centavos enteros**, método francés y alemán, para que los totales nunca se desvíen por redondeo.
-- **Alertas UAFE incluidas:** movimientos desde USD 10.000, varios que suman ese monto en 30 días y posible fraccionamiento de efectivo en 7 días.
-- **Cada movimiento de dinero queda auditado** con quién lo hizo.
-- Aún sin medir: ninguna caja lo usa en producción; el despliegue en Cloud Run está listo pero no activado.
+**La máquina encuentra, la persona decide.** El complemento nunca escribe en Fineract, nunca bloquea una operación y nunca envía nada a la UAFE. El reporte sigue siendo responsabilidad de la cooperativa.
 
----
+## Reglas
 
+| Regla | Se activa cuando | Va a |
+|---|---|---|
+| `resu_individual` | Un depósito o retiro desde USD 10.000 | RESU |
+| `resu_acumulado` | Los movimientos de un socio suman USD 10.000 o más en 30 días, en efectivo o no (una alerta por racha) | RESU |
+| `fraccionamiento` | 3 o más movimientos en efectivo, cada uno bajo el umbral, que juntos lo superan en 7 días | Revisión (posible reporte de operación inusual) |
+| `retiro_alto` | Un retiro mayor al límite propio de la cooperativa (`UMBRAL_RETIRO_ALTO_CENTS`, por defecto USD 2.000) | Revisión |
 
-API REST de demostración para una **caja de ahorro y crédito comunitaria** de Ecuador (sector financiero popular y
-solidario, registrado en la SEPS). Resuelve lo que muchas cajas todavía llevan en cuadernos o en Excel:
+Los montos se manejan en centavos enteros. También se leen los movimientos de los 30 días anteriores al período, porque cuentan para las sumas. Los umbrales siguen las reglas publicadas por la UAFE: verifique las resoluciones vigentes en [uafe.gob.ec](https://www.uafe.gob.ec) antes de confiar en ellos. El libro es una **lista de trabajo**, no el formato oficial de carga de la UAFE.
 
-- **Socios y aportes**: registro de socios, certificados de aportación y estado de cuenta.
-- **Ahorros**: depósitos y retiros de ventanilla, con control de saldo.
-- **Préstamos**: simulación y **tabla de amortización** con método **francés** (cuota fija) o **alemán** (capital fijo),
-  aprobación con **encaje** (hasta 3 veces lo ahorrado y aportado) y desembolso al ahorro del socio.
-- **Mora**: días de atraso y recargo por cuota vencida, cobro de cuotas e **índice de morosidad** de la cartera.
-- **Alertas**: operaciones para el RESU de la **UAFE** (desde USD 10.000, o varias de un mismo socio que juntas llegan a
-  ese valor en 30 días, en efectivo o no), posible fraccionamiento en efectivo en 7 días y retiros altos.
-- **Auditoría**: cada operación que mueve dinero queda registrada con quién la hizo.
-
-> Es una demo con datos de prueba, pensada como proyecto de portafolio. No está en producción en ninguna institución.
-
-## Qué muestra
-
-| Habilidad | Dónde |
-|---|---|
-| Dominio financiero (ahorro y crédito) | `app/amortizacion.py`, reglas de encaje, mora y UAFE en `app/main.py` y `app/alertas.py` |
-| APIs REST | FastAPI con documentación OpenAPI en `/docs` |
-| Seguridad | JWT de 15 minutos, roles (tesorero/socio), claves con PBKDF2 (600.000 iteraciones), límite de intentos de inicio de sesión, cabeceras de seguridad, montos en centavos enteros, consultas parametrizadas, bandit y pip-audit en CI |
-| CI/CD | GitHub Actions: ruff, pytest, bandit, pip-audit, construcción y prueba de la imagen Docker, despliegue automático |
-| Nube pública | Google Cloud Run (escala a cero), Secret Manager y Workload Identity Federation (sin llaves en el repositorio) |
-| Observabilidad | Métricas Prometheus en `/metrics` y tablero de Grafana listo (peticiones, errores, latencia p95, operaciones, alertas, morosidad) |
-
-## Probarlo
+## Pruébelo sin Fineract
 
 ```bash
 python -m venv .venv && .venv/Scripts/activate   # en Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt pytest httpx
+pip install -r requirements.txt pytest
 pytest -q
+python -m uafe --desde 2026-11-01 --hasta 2026-11-30 --movimientos ejemplos/movimientos-demo.json --salida alertas.xlsx
 ```
 
-Con Docker (API, Prometheus y Grafana):
+`ejemplos/movimientos-demo.json` tiene movimientos ficticios que activan cada regla una vez.
+
+## Úselo con Fineract
+
+Cree en Fineract un usuario con permisos de solo lectura y luego:
 
 ```bash
-docker compose up --build
+export FINERACT_URL=https://su-fineract/fineract-provider/api/v1
+export FINERACT_TENANT=default
+export FINERACT_USUARIO=lector-uafe
+export FINERACT_CLAVE=...            # desde su gestor de secretos, nunca en el repositorio
+python -m uafe --desde 2026-11-01 --hasta 2026-11-30 --salida alertas.xlsx
 ```
 
-- API y documentación: <http://localhost:8080/docs> (usuario `tesorero`, clave `clave-local-tesorero`)
-- Grafana: <http://localhost:3000>, tablero *Caja de ahorro — operación*
+Lee `/paymenttypes` (la marca `isCashPayment` decide qué cuenta como efectivo), `/savingsaccounts` y las transacciones de cada cuenta. Omite las transacciones reversadas y los abonos de interés. `FINERACT_VERIFICAR_SSL=0` es solo para el certificado autofirmado de [fineract-lab](https://github.com/COMPUMAX-EC/fineract-lab).
 
-Flujo de ejemplo en `/docs`: `POST /auth/token` → `POST /socios` → `POST /movimientos` (depósito y aporte) →
-`POST /prestamos/simular` → `POST /prestamos` → `POST /prestamos/{id}/aprobar` → `GET /prestamos/{id}` →
-`GET /reportes/cartera`.
+## Hoja de ruta
 
-## Desplegar
+1. **Ahora:** libro de Excel desde Fineract (este repositorio).
+2. Envío diario del libro por correo, y pagos de crédito incluidos en los movimientos.
+3. Una aplicación web de 3 páginas (alertas, revisión de una alerta, reporte mensual) junto a un Mifos X sin modificar, con las decisiones del oficial guardadas en una *datatable* de Fineract.
+4. Una prueba en CI contra un Fineract real de [fineract-lab](https://github.com/COMPUMAX-EC/fineract-lab).
 
-Ver [docs/deployment.md](docs/deployment.md): Cloud Run con la capa gratuita y alerta de presupuesto.
+## Historia
 
-## Reglas configurables
+Hasta la v0.1 este repositorio era una API completa de caja de ahorro (socios, ahorro, crédito francés y alemán, mora). Fineract hace todo eso de forma más completa, así que la v0.2 conserva solo lo que a Fineract le falta: las reglas UAFE. El código anterior sigue en el historial de git.
 
-Las define la asamblea de cada caja; aquí son variables de entorno (`app/config.py`): aporte mensual, veces el ahorro que
-se puede prestar, tasa de mora y umbral de retiro alto.
+## Licencia
 
-Licencia: MIT.
+MIT. Solo datos ficticios: nunca ponga datos reales de socios en este repositorio.

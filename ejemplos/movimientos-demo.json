@@ -1,0 +1,9 @@
+[
+  {"id": 1, "socio_id": 101, "cuenta_id": 1, "fecha": "2026-11-03", "tipo": "deposito", "monto_cents": 1200000, "efectivo": false},
+  {"id": 2, "socio_id": 102, "cuenta_id": 2, "fecha": "2026-11-10", "tipo": "deposito", "monto_cents": 290000, "efectivo": true},
+  {"id": 3, "socio_id": 102, "cuenta_id": 2, "fecha": "2026-11-11", "tipo": "deposito", "monto_cents": 290000, "efectivo": true},
+  {"id": 4, "socio_id": 102, "cuenta_id": 2, "fecha": "2026-11-13", "tipo": "deposito", "monto_cents": 290000, "efectivo": true},
+  {"id": 5, "socio_id": 102, "cuenta_id": 2, "fecha": "2026-11-14", "tipo": "deposito", "monto_cents": 290000, "efectivo": true},
+  {"id": 6, "socio_id": 103, "cuenta_id": 3, "fecha": "2026-11-20", "tipo": "retiro", "monto_cents": 600000, "efectivo": false},
+  {"id": 7, "socio_id": 104, "cuenta_id": 4, "fecha": "2026-11-21", "tipo": "deposito", "monto_cents": 20000, "efectivo": true}
+]
