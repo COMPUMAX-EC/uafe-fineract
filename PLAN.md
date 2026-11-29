@@ -9,25 +9,24 @@
 
 ## Who it is designed for
 
-Savings funds and cooperatives in SEPS segments 3 to 5, and IT teams at large cooperatives (JEP, segment-1 cooperatives) and banks that need credit, arrears and UAFE-alert control.
+Savings cooperatives and *cajas de ahorro* that run (or plan to run) Apache Fineract with Mifos X, and the IT and compliance teams of larger cooperatives that need UAFE alerts on top of their core.
 
 ## Goals
 
-**By 30 Nov 2026**
-- [ ] Public demo on Cloud Run with test data and a link in the README
-- [ ] Portfolio report by maturity and provisions in an endpoint with tests
+Refocused on 2026-11-28 (issue #7): Fineract does the banking, this repo does only the UAFE rules.
 
 **By 31 Dec 2026**
-- [ ] Integration with fineract-lab: the same amortization schedule compared against Fineract in CI
-- [ ] Grafana dashboard with delinquency by segment and UAFE alerts
+- [x] UAFE rules as pure functions, read from Fineract's REST API, with an Excel workbook for the compliance officer
+- [ ] Loan repayments included in the movements, and a daily e-mail with the workbook
+- [ ] CI test against a live Fineract from fineract-lab (seeded movements that fire each rule)
 
 **By 31 Jan 2027**
-- [ ] End-to-end documented use case (member → loan → arrears → alert) with screenshots
-- [ ] Security review against OWASP ASVS level 1 with results in docs/
+- [ ] 3-page web app (alerts, review, monthly report) next to an untouched Mifos X, decisions stored in a Fineract datatable
+- [ ] End-to-end documented use case (cashier in Mifos X → alert → officer decision) with screenshots
 
 ## Out of scope
 
-Connecting to real member data or to the SEPS system.
+Connecting to real member data, sending reports to the UAFE, or changing Fineract or Mifos X.
 
 ---
 Reviewed every Sunday: progress on goals and hours spent. Overall sector plan in COMPUMAX-EC/red-contactos-ti (private).
