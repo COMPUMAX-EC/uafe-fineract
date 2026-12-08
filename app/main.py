@@ -4,6 +4,8 @@ Roles: el tesorero registra socios, movimientos de ventanilla y aprueba préstam
 y solicita préstamos. Todo lo que cambia saldos queda en la auditoría.
 """
 
+import csv
+import io
 import os
 import time
 from collections import defaultdict, deque
@@ -368,6 +370,37 @@ def listar_alertas(user: Tesorero) -> list[dict]:
     filas = [dict(r) for r in conn.execute("SELECT * FROM alertas ORDER BY id DESC LIMIT 200")]
     conn.close()
     return filas
+
+
+RESU_COLUMNAS = ["fecha", "socio_id", "regla", "tipo", "monto_usd", "efectivo", "ventana_dias", "total_ventana_usd"]
+
+
+@app.get("/reportes/resu", tags=["reportes"])
+def reporte_resu(user: Tesorero, desde: date | None = None, hasta: date | None = None) -> Response:
+    """RESU export for the UAFE (CSV): single movements from the threshold and members whose movements add up to it in 30 days."""
+    desde_s = (desde or date(2000, 1, 1)).isoformat()
+    hasta_s = (hasta or date(2999, 12, 31)).isoformat()
+    conn = db.connect()
+    filas = []
+    for m in conn.execute(
+        "SELECT * FROM movimientos WHERE monto_cents >= ? AND date(fecha) BETWEEN ? AND ? ORDER BY id",
+        (config.UMBRAL_UAFE_CENTS, desde_s, hasta_s),
+    ):
+        filas.append([m["fecha"], m["socio_id"], "resu_individual", m["tipo"], dolares(m["monto_cents"]), m["efectivo"], 1, dolares(m["monto_cents"])])
+    for a in conn.execute(
+        "SELECT * FROM alertas WHERE regla = 'resu_acumulado' AND date(fecha) BETWEEN ? AND ? ORDER BY id", (desde_s, hasta_s)
+    ):
+        total = conn.execute(
+            "SELECT COALESCE(SUM(monto_cents), 0) FROM movimientos WHERE socio_id = ? AND date(fecha) BETWEEN date(?, ?) AND date(?)",
+            (a["socio_id"], a["fecha"], f"-{config.VENTANA_RESU_DIAS - 1} days", a["fecha"]),
+        ).fetchone()[0]
+        filas.append([a["fecha"], a["socio_id"], "resu_acumulado", "varios", dolares(total), "", config.VENTANA_RESU_DIAS, dolares(total)])
+    conn.close()
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow(RESU_COLUMNAS)
+    w.writerows(filas)
+    return Response(out.getvalue(), media_type="text/csv")
 
 
 # --- Operación
