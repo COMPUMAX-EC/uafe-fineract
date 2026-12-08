@@ -126,3 +126,27 @@ def test_metricas_y_cabeceras(client):
     r = client.get("/salud")
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert "caja_http_requests_total" in client.get("/metrics").text
+
+
+def test_reporte_resu_csv(client, tes):
+    import csv as _csv
+    import io as _io
+
+    s1, _ = nuevo_socio(client, tes, "ana")
+    s2, _ = nuevo_socio(client, tes, "luis")
+    mover(client, tes, s1, "deposito", "10000", efectivo=False)
+    mover(client, tes, s2, "deposito", "6000", efectivo=False)
+    mover(client, tes, s2, "deposito", "4500", efectivo=False)
+    mover(client, tes, s2, "deposito", "50", efectivo=False)
+    r = client.get("/reportes/resu", headers=tes)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    filas = list(_csv.DictReader(_io.StringIO(r.text)))
+    from app.main import RESU_COLUMNAS
+
+    assert list(filas[0].keys()) == RESU_COLUMNAS
+    assert [(f["socio_id"], f["regla"], f["monto_usd"]) for f in filas] == [
+        (str(s1), "resu_individual", "10000.00"),
+        (str(s2), "resu_acumulado", "10550.00"),
+    ]
+    assert client.get("/reportes/resu?desde=2999-01-01", headers=tes).text.strip() == ",".join(RESU_COLUMNAS)
+    assert client.get("/reportes/resu").status_code == 401

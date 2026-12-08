@@ -39,6 +39,7 @@ spreadsheets:
   contributed) and disbursement to the member's savings.
 - **Arrears**: days overdue and a surcharge per overdue installment, installment collection and the portfolio
   **delinquency ratio**.
+- **RESU export**: `GET /reportes/resu?desde=&hasta=` returns the UAFE threshold report as CSV (single movements from USD 10,000 and 30-day accumulations), tested against its column schema.
 - **Alerts**: transactions for the **UAFE** RESU threshold report (from USD 10,000, or several by the same member that
   add up to that amount within 30 days, cash or not), possible cash structuring within 7 days, and large withdrawals.
 - **Audit**: every transaction that moves money is logged with who made it.
