@@ -387,9 +387,7 @@ def reporte_resu(user: Tesorero, desde: date | None = None, hasta: date | None =
         (config.UMBRAL_UAFE_CENTS, desde_s, hasta_s),
     ):
         filas.append([m["fecha"], m["socio_id"], "resu_individual", m["tipo"], dolares(m["monto_cents"]), m["efectivo"], 1, dolares(m["monto_cents"])])
-    for a in conn.execute(
-        "SELECT * FROM alertas WHERE regla = 'resu_acumulado' AND date(fecha) BETWEEN ? AND ? ORDER BY id", (desde_s, hasta_s)
-    ):
+    for a in conn.execute("SELECT * FROM alertas WHERE regla = 'resu_acumulado' AND date(fecha) BETWEEN ? AND ? ORDER BY id", (desde_s, hasta_s)):
         total = conn.execute(
             "SELECT COALESCE(SUM(monto_cents), 0) FROM movimientos WHERE socio_id = ? AND date(fecha) BETWEEN date(?, ?) AND date(?)",
             (a["socio_id"], a["fecha"], f"-{config.VENTANA_RESU_DIAS - 1} days", a["fecha"]),
